@@ -1,0 +1,99 @@
+services:
+  # Elasticsearch
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.3
+    environment:
+      - "discovery.type=single-node"
+      - "xpack.security.enabled=false"
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cat/health | grep -q green"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - camunda
+
+  # Zeebe - Workflow Engine
+  zeebe:
+    image: camunda/zeebe:8.5.0
+    environment:
+      - ZEEBE_BROKER_GATEWAY_ENABLED=true
+      - ZEEBE_BROKER_GATEWAY_CLUSTER_CONTACTPOINT=zeebe:26502
+      - ZEEBE_BROKER_CLUSTER_CLUSTERNAME=camunda-cluster
+      - ZEEBE_BROKER_CLUSTER_NODEID=0
+      - ZEEBE_BROKER_CLUSTER_PARTITIONS_COUNT=1
+      - ZEEBE_BROKER_CLUSTER_REPLICATION_FACTOR=1
+      - ZEEBE_BROKER_GATEWAY_CLUSTER_HOST=0.0.0.0
+      - ZEEBE_BROKER_GATEWAY_CLUSTER_PORT=26502
+      - ZEEBE_BROKER_GATEWAY_NETWORK_HOST=0.0.0.0
+      - ZEEBE_BROKER_GATEWAY_NETWORK_PORT=26500
+      - ZEEBE_BROKER_DATA_LOGSEGMENTSIZE=128MB
+      - ZEEBE_BROKER_DATA_SNAPSHOTPERIOD=15m
+      - ZEEBE_BROKER_DATA_DISK_FREESPACE_AVAILABLE=2GB
+      - ZEEBE_BROKER_DATA_DISK_FREESPACE_WATERMARK=5GB
+      - JAVA_TOOL_OPTIONS=-Xms512m -Xmx512m
+      # 🚀 ENABLE EXPORTER FOR OPERATE
+      - ZEEBE_BROKER_EXPORTERS_elasticsearch_CLASSNAME=io.camunda.zeebe.exporter.opensearch.OpensearchExporter
+      - ZEEBE_BROKER_EXPORTERS_elasticsearch_ARGS_url=http://elasticsearch:9200
+      - ZEEBE_BROKER_EXPORTERS_elasticsearch_ARGS_indexPrefix=zeebe-record
+    ports:
+      - "26500:26500"
+      - "9080:8080"  # For console (if available in this version)
+    volumes:
+      - zeebe_data:/usr/local/zeebe/data
+    networks:
+      - camunda
+
+  # Operate - Process Monitoring
+  operate:
+    image: camunda/operate:8.5.0
+    environment:
+      - CAMUNDA_OPERATE_ZEEBE_GATEWAYADDRESS=zeebe:26500
+      - CAMUNDA_OPERATE_ELASTICSEARCH_URL=http://elasticsearch:9200
+      - CAMUNDA_OPERATE_ZEEBEELASTICSEARCH_URL=http://elasticsearch:9200
+      - SPRING_PROFILES_ACTIVE=camunda-platform
+      - CAMUNDA_OPERATE_RUNTIME_TYPE=ZEEBE_ELASTICSEARCH
+      - CAMUNDA_OPERATE_ZEEBE_CLIENT_BROKER_GATEWAY-ADDRESS=zeebe:26500
+      - CAMUNDA_OPERATE_MULTITENANCY_ENABLED=false
+      - CAMUNDA_OPERATE_IDENTITY_DISABLED=true
+    ports:
+      - "9081:8080"
+    networks:
+      - camunda
+    depends_on:
+      zeebe:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+
+  # Tasklist - Task Management
+  tasklist:
+    image: camunda/tasklist:8.5.0
+    environment:
+      - SPRING_PROFILES_ACTIVE=camunda-platform
+      - CAMUNDA_TASKLIST_ZEEBE_GATEWAYADDRESS=zeebe:26500
+      - CAMUNDA_TASKLIST_ELASTICSEARCH_URL=http://elasticsearch:9200
+      - CAMUNDA_TASKLIST_ZEEBEELASTICSEARCH_URL=http://elasticsearch:9200
+      - CAMUNDA_TASKLIST_RUNTIME_TYPE=ZEEBE_ELASTICSEARCH
+      - CAMUNDA_TASKLIST_ZEEBE_CLIENT_BROKER_GATEWAY-ADDRESS=zeebe:26500
+      - CAMUNDA_TASKLIST_MULTITENANCY_ENABLED=false
+      - CAMUNDA_TASKLIST_IDENTITY_DISABLED=true
+    ports:
+      - "9082:8080"
+    networks:
+      - camunda
+    depends_on:
+      zeebe:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+
+volumes:
+  elasticsearch_data:
+  zeebe_data:
+
+networks:
+  camunda:
